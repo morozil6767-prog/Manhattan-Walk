@@ -1,0 +1,72 @@
+name: Fetch assets
+
+# Runs fetch_assets.py on GitHub's servers (they have internet) and commits the
+# downloaded CC0 textures/HDRIs into the repo's assets/ folder.
+# Start it from the repo's Actions tab: "Fetch assets" -> "Run workflow".
+
+on:
+  workflow_dispatch:
+    inputs:
+      tex_res:
+        description: "PBR texture resolution"
+        type: choice
+        default: "2k"
+        options: ["1k", "2k", "4k"]
+      hdri_res:
+        description: "Sky HDRI resolution"
+        type: choice
+        default: "2k"
+        options: ["1k", "2k", "4k"]
+      bulk:
+        description: "Also fetch facade detail textures (M9)"
+        type: boolean
+        default: true
+      bulk_res:
+        description: "Facade texture resolution"
+        type: choice
+        default: "2k"
+        options: ["1k", "2k", "4k"]
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download assets
+        run: |
+          ARGS="--out assets --tex-res ${{ inputs.tex_res }} --hdri-res ${{ inputs.hdri_res }}"
+          if [ "${{ inputs.bulk }}" = "true" ]; then
+            ARGS="$ARGS --bulk --bulk-res ${{ inputs.bulk_res }}"
+          fi
+          python fetch_assets.py $ARGS
+
+      - name: Show what was downloaded
+        run: |
+          du -sh assets
+          find assets -type f | sort | head -80
+          if find assets -type f -size +95M | grep -q .; then
+            echo "A file is over 95 MB - choose a lower resolution and run again."
+            find assets -type f -size +95M
+            exit 1
+          fi
+
+      - name: Commit assets
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets
+          if git diff --cached --quiet; then
+            echo "Nothing new to commit."
+          else
+            git commit -m "Add downloaded CC0 assets (Poly Haven)"
+            git push
+          fi
